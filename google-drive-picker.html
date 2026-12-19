@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="origin">
+  <title>TH Link Center — Google Drive Picker</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafd;
+      --card: #ffffff;
+      --border: #dadce0;
+      --text: #202124;
+      --muted: #5f6368;
+      --primary: #1a73e8;
+      --err-bg: #fce8e6;
+      --err-border: #f5c2c0;
+      --err-text: #c5221f;
+    }
+    html[data-theme="dark"] {
+      --bg: #181a1d;
+      --card: #222428;
+      --border: #3c4043;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --primary: #8ab4f8;
+      --err-bg: #3c1f1f;
+      --err-border: #6e3434;
+      --err-text: #f28b82;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+    .status-shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      pointer-events: none;
+    }
+    .status-card {
+      pointer-events: auto;
+      max-width: 460px;
+      width: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      text-align: center;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+    }
+    .status-card.hidden {
+      display: none;
+    }
+    .brand-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .brand-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: #1a73e8;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .spinner {
+      width: 26px;
+      height: 26px;
+      margin: 6px auto 12px;
+      border: 2.5px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .status-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .status-desc {
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    .url-pill {
+      margin-top: 10px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--primary);
+      word-break: break-all;
+      user-select: all;
+    }
+    .error-box {
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      color: var(--err-text);
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: left;
+    }
+    .close-btn {
+      margin-top: 14px;
+      padding: 7px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .close-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .picker-dialog {
+      box-shadow: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="status-shell">
+    <div id="status-card" class="status-card">
+      <div class="brand-row">
+        <span class="brand-dot">TH</span>
+        <span>TH Link Center</span>
+      </div>
+      <div id="spinner" class="spinner"></div>
+      <div id="status-title" class="status-title">Opening Google Drive Picker...</div>
+      <div id="status-desc" class="status-desc">Connecting with safe per-file access (drive.file)...</div>
+      <div id="url-pill" class="url-pill" style="display:none;"></div>
+      <div id="error-box" class="error-box" style="display:none;"></div>
+      <button id="close-btn" type="button" class="close-btn" style="display:none;">Close</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const LOCALE_MAP = {
+        en: 'en',
+        vi: 'vi',
+        zh_CN: 'zh-CN',
+        'zh-CN': 'zh-CN',
+        ja: 'ja',
+        ko: 'ko',
+        es: 'es',
+        fr: 'fr',
+        de: 'de',
+        pt_BR: 'pt-BR',
+        'pt-BR': 'pt-BR',
+        ru: 'ru',
+        id: 'id'
+      };
+
+      const I18N = {
+        en: {
+          loadingTitle: 'Opening Google Drive Picker...',
+          loadingDesc: 'Connecting with safe per-file access (drive.file)...',
+          readyTitle: 'Google Picker Bridge Host is Ready',
+          readyDesc: 'Copy the URL below into the Picker Bridge URL field in TH Link Center:',
+          errTitle: 'Could not initialize Google Picker',
+          closeBtn: 'Close Window',
+          pickerTitle: 'Select a file or folder from Google Drive'
+        },
+        vi: {
+          loadingTitle: 'Đang mở Google Drive Picker...',
+          loadingDesc: 'Kết nối chuẩn an toàn theo từng tệp (drive.file)...',
+          readyTitle: 'Trang cầu nối Google Picker đã sẵn sàng',
+          readyDesc: 'Sao chép URL bên dưới dán vào ô URL trang cầu nối Picker trong TH Link Center:',
+          errTitle: 'Không thể khởi tạo Google Picker',
+          closeBtn: 'Đóng cửa sổ',
+          pickerTitle: 'Chọn tệp hoặc thư mục từ Google Drive'
+        },
+        zh_CN: {
+          loadingTitle: '正在打开 Google 云端硬盘选择器...',
+          loadingDesc: '正在通过安全的按文件授权 (drive.file) 连接...',
+          readyTitle: 'Google Picker 桥接页面已就绪',
+          readyDesc: '请将下方 URL 复制到 TH Link Center 的 Picker 桥接页面 URL 设置中：',
+          errTitle: '无法初始化 Google Picker',
+          closeBtn: '关闭窗口',
+          pickerTitle: '从 Google 云端硬盘选择文件或文件夹'
+        },
+        ja: {
+          loadingTitle: 'Google ドライブ ピッカーを開いています...',
+          loadingDesc: '安全なファイル単位の権限 (drive.file) で接続中...',
+          readyTitle: 'Google Picker ブリッジページの準備完了',
+          readyDesc: '下の URL を TH Link Center の Picker ブリッジ URL 欄に貼り付けてください:',
+          errTitle: 'Google Picker を初期化できませんでした',
+          closeBtn: 'ウィンドウを閉じる',
+          pickerTitle: 'Google ドライブからファイルまたはフォルダを選択'
+        },
+        ko: {
+          loadingTitle: 'Google Drive 피커를 여는 중...',
+          loadingDesc: '안전한 파일별 권한(drive.file)으로 연결 중...',
+          readyTitle: 'Google Picker 브리지 페이지 준비 완료',
+          readyDesc: '아래 URL을 복사하여 TH Link Center의 Picker 브리지 URL 항목에 붙여넣으세요:',
+          errTitle: 'Google Picker를 초기화할 수 없습니다',
+          closeBtn: '창 닫기',
+          pickerTitle: 'Google Drive에서 파일 또는 폴더 선택'
+        },
+        es: {
+          loadingTitle: 'Abriendo Google Drive Picker...',
+          loadingDesc: 'Conectando con acceso seguro por archivo (drive.file)...',
+          readyTitle: 'Página puente de Google Picker lista',
+          readyDesc: 'Copia la siguiente URL en el campo URL puente de Picker en TH Link Center:',
+          errTitle: 'No se pudo inicializar Google Picker',
+          closeBtn: 'Cerrar ventana',
+          pickerTitle: 'Seleccionar archivo o carpeta de Google Drive'
+        },
+        fr: {
+          loadingTitle: 'Ouverture de Google Drive Picker...',
+          loadingDesc: 'Connexion avec accès sécurisé par fichier (drive.file)...',
+          readyTitle: 'Passerelle Google Picker prête',
+          readyDesc: 'Copiez l’URL ci-dessous dans le champ URL passerelle Picker de TH Link Center :',
+          errTitle: 'Impossible d’initialiser Google Picker',
+          closeBtn: 'Fermer la fenêtre',
+          pickerTitle: 'Sélectionner un fichier ou dossier Google Drive'
+        },
+        de: {
+          loadingTitle: 'Google Drive Picker wird geöffnet...',
+          loadingDesc: 'Verbindung mit sicherem dateibasiertem Zugriff (drive.file)...',
+          readyTitle: 'Google Picker-Brückenseite ist bereit',
+          readyDesc: 'Kopieren Sie die folgende URL in das Feld Picker-Bridge-URL in TH Link Center:',
+          errTitle: 'Google Picker konnte nicht initialisiert werden',
+          closeBtn: 'Fenster schließen',
+          pickerTitle: 'Datei oder Ordner aus Google Drive auswählen'
+        },
+        pt_BR: {
+          loadingTitle: 'Abrindo o Google Drive Picker...',
+          loadingDesc: 'Conectando com acesso seguro por arquivo (drive.file)...',
+          readyTitle: 'Página de ponte do Google Picker pronta',
+          readyDesc: 'Copie a URL abaixo para o campo URL da ponte Picker no TH Link Center:',
+          errTitle: 'Não foi possível inicializar o Google Picker',
+          closeBtn: 'Fechar janela',
+          pickerTitle: 'Selecionar arquivo ou pasta do Google Drive'
+        },
+        ru: {
+          loadingTitle: 'Открытие Google Drive Picker...',
+          loadingDesc: 'Подключение с безопасным доступом к выбранным файлам (drive.file)...',
+          readyTitle: 'Мост Google Picker готов к работе',
+          readyDesc: 'Скопируйте URL ниже в поле URL моста Picker в TH Link Center:',
+          errTitle: 'Не удалось инициализировать Google Picker',
+          closeBtn: 'Закрыть окно',
+          pickerTitle: 'Выберите файл или папку на Google Диске'
+        },
+        id: {
+          loadingTitle: 'Membuka Google Drive Picker...',
+          loadingDesc: 'Menghubungkan dengan akses aman per-file (drive.file)...',
+          readyTitle: 'Halaman Jembatan Google Picker Siap',
+          readyDesc: 'Salin URL di bawah ke kolom URL Jembatan Picker di TH Link Center:',
+          errTitle: 'Tidak dapat memuat Google Picker',
+          closeBtn: 'Tutup Jendela',
+          pickerTitle: 'Pilih file atau folder dari Google Drive'
+        }
+      };
+
+      const rawHash = window.location.hash ? window.location.hash.slice(1) : '';
+      const params = new URLSearchParams(rawHash);
+
+      // Immediately strip OAuth access token from address bar & history
+      if (rawHash && !rawHash.startsWith('thlc_picker_res=')) {
+        try {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch (_) {}
+      }
+
+      const nonce = params.get('nonce') || '';
+      const token = params.get('token') || '';
+      const apiKey = params.get('apiKey') || '';
+      const appId = params.get('appId') || '482448755960';
+      const rawLang = params.get('lang') || 'en';
+      const slot = params.get('slot') || '';
+      const theme = params.get('theme') || '';
+
+      const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (theme === 'dark' || (!theme && sysDark)) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+
+      const copy = I18N[rawLang] || I18N.en;
+      const pickerLocale = LOCALE_MAP[rawLang] || 'en';
+      document.documentElement.setAttribute('lang', pickerLocale);
+
+      const statusCard = document.getElementById('status-card');
+      const spinnerEl = document.getElementById('spinner');
+      const titleEl = document.getElementById('status-title');
+      const descEl = document.getElementById('status-desc');
+      const urlPillEl = document.getElementById('url-pill');
+      const errBox = document.getElementById('error-box');
+      const closeBtn = document.getElementById('close-btn');
+
+      titleEl.textContent = copy.loadingTitle;
+      descEl.textContent = copy.loadingDesc;
+      closeBtn.textContent = copy.closeBtn;
+
+      function emitResult(payload, autoCloseMs) {
+        const out = Object.assign({ nonce: nonce }, payload || {});
+        try {
+          const encoded = encodeURIComponent(JSON.stringify(out));
+          window.location.replace(
+            window.location.pathname + window.location.search + '#thlc_picker_res=' + encoded
+          );
+        } catch (_) {}
+        if (autoCloseMs && autoCloseMs > 0) {
+          setTimeout(function () {
+            try { window.close(); } catch (_) {}
+          }, autoCloseMs);
+        }
+      }
+
+      closeBtn.addEventListener('click', function () {
+        emitResult({ status: 'cancel' }, 150);
+      });
+
+      function showError(msg) {
+        spinnerEl.style.display = 'none';
+        statusCard.classList.remove('hidden');
+        titleEl.textContent = copy.errTitle;
+        descEl.textContent = '';
+        errBox.style.display = 'block';
+        errBox.textContent = String(msg || 'Unknown Google Picker error');
+        closeBtn.style.display = 'inline-block';
+        emitResult({ status: 'error', error: String(msg || 'Unknown Google Picker error') }, 0);
+      }
+
+      // Direct browser visit check (verify deployment URL)
+      if (!token || !apiKey) {
+        spinnerEl.style.display = 'none';
+        titleEl.textContent = copy.readyTitle;
+        descEl.textContent = copy.readyDesc;
+        urlPillEl.style.display = 'block';
+        urlPillEl.textContent = window.location.origin + window.location.pathname;
+        return;
+      }
+
+      function normalizePickedDocUrl(doc) {
+        const id = String(doc[google.picker.Document.ID] || doc.id || '').trim();
+        const mimeType = String(doc[google.picker.Document.MIME_TYPE] || doc.mimeType || '').trim();
+        const rawUrl = String(doc[google.picker.Document.URL] || doc.url || '').trim();
+        const isFolder = mimeType === 'application/vnd.google-apps.folder';
+
+        if (isFolder && id) {
+          return 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
+        }
+        if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+          return rawUrl;
+        }
+        if (id) {
+          return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view';
+        }
+        return rawUrl;
+      }
+
+      function createAndShowPicker() {
+        try {
+          const myDriveView = new google.picker.DocsView(google.picker.ViewId.DOCS)
+            .setParent('root')
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+
+          const foldersOnlyView = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+
+          const sharedWithMeView = new google.picker.DocsView(google.picker.ViewId.DOCS)
+            .setOwnedByMe(false)
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+
+          const sharedDrivesView = new google.picker.DocsView(google.picker.ViewId.DOCS)
+            .setEnableDrives(true)
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+
+          const recentAllView = new google.picker.DocsView(google.picker.ViewId.DOCS)
+            .setIncludeFolders(true)
+            .setSelectFolderEnabled(true);
+
+          const dialogTitle = slot ? (copy.pickerTitle + ' — ' + slot) : copy.pickerTitle;
+          const vw = Math.max(560, (window.innerWidth || 960) - 16);
+          const vh = Math.max(420, (window.innerHeight || 640) - 16);
+
+          const builder = new google.picker.PickerBuilder()
+            .setOAuthToken(token)
+            .setDeveloperKey(apiKey)
+            .setAppId(appId)
+            .setOrigin(window.location.protocol + '//' + window.location.host)
+            .setLocale(pickerLocale)
+            .setTitle(dialogTitle)
+            .setSize(vw, vh)
+            .enableFeature(google.picker.Feature.SUPPORT_DRIVES)
+            .addView(myDriveView)
+            .addView(foldersOnlyView)
+            .addView(sharedWithMeView)
+            .addView(sharedDrivesView)
+            .addView(recentAllView)
+            .setCallback(function (data) {
+              if (!data) return;
+              const action = data[google.picker.Response.ACTION];
+              if (action === google.picker.Action.PICKED) {
+                const docs = data[google.picker.Response.DOCUMENTS] || [];
+                const doc = docs[0];
+                if (!doc) {
+                  emitResult({ status: 'cancel' }, 900);
+                  return;
+                }
+                emitResult(
+                  {
+                    status: 'picked',
+                    id: String(doc[google.picker.Document.ID] || doc.id || ''),
+                    name: String(doc[google.picker.Document.NAME] || doc.name || ''),
+                    mimeType: String(doc[google.picker.Document.MIME_TYPE] || doc.mimeType || ''),
+                    url: normalizePickedDocUrl(doc)
+                  },
+                  900
+                );
+              } else if (action === google.picker.Action.CANCEL) {
+                emitResult({ status: 'cancel' }, 900);
+              }
+            });
+
+          const picker = builder.build();
+          statusCard.classList.add('hidden');
+          picker.setVisible(true);
+        } catch (err) {
+          showError((err && err.message) || String(err));
+        }
+      }
+
+      window.onGoogleApiLoaded = function () {
+        try {
+          if (!window.gapi || !window.gapi.load) {
+            showError('Google API loader (gapi) unavailable.');
+            return;
+          }
+          window.gapi.load('picker', {
+            callback: createAndShowPicker,
+            onerror: function () {
+              showError('Failed to load Google Picker module. Ensure Google Picker API is enabled in Google Cloud Console.');
+            },
+            timeout: 12000,
+            ontimeout: function () {
+              showError('Timed out loading Google Picker API.');
+            }
+          });
+        } catch (err) {
+          showError((err && err.message) || String(err));
+        }
+      };
+
+      const script = document.createElement('script');
+      script.src = 'https://apis.google.com/js/api.js?onload=onGoogleApiLoaded';
+      script.async = true;
+      script.defer = true;
+      script.onerror = function () {
+        showError('Could not load https://apis.google.com/js/api.js. Check your network connection or ad-blocker.');
+      };
+      document.head.appendChild(script);
+    })();
+  </script>
+</body>
+</html>
