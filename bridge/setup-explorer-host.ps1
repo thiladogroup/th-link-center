@@ -26,7 +26,7 @@ $PsFallback = Join-Path $BridgeDir "THExplorerHost.ps1"
 $ManifestFile = Join-Path $BridgeDir "$HostName.json"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  TH LINK CENTER - WINDOWS EXPLORER BRIDGE SETUP (v1.5)   " -ForegroundColor Cyan
+Write-Host "  TH LINK CENTER - WINDOWS EXPLORER BRIDGE SETUP (v1.6)   " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -42,7 +42,7 @@ $CscCandidates = @(
 $CscExe = $CscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 if ($CscExe -and (Test-Path $CsFile)) {
-  Write-Host "[1/3] Compiling THExplorerHost.exe (v1.5)..." -ForegroundColor Yellow
+  Write-Host "[1/3] Compiling THExplorerHost.exe (v1.6)..." -ForegroundColor Yellow
   & $CscExe /nologo /optimize+ /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:"$ExeFile" "$CsFile" | Out-Null
   if (Test-Path $ExeFile) {
     $HostBinaryPath = $ExeFile
@@ -72,11 +72,11 @@ $obj = $json | ConvertFrom-Json
 $act = if ($obj.action) { [string]$obj.action } else { "open_in_explorer" }
 
 if ($act -eq "ping") {
-  $resp = (@{ ok = $true; bridge = $true; version = "1.5"; machineName = [string]$env:COMPUTERNAME; capabilities = @("open_in_explorer","pick_file","pick_folder","open_unc","compact_window","dedup_window","close_explorer","check_paths") } | ConvertTo-Json -Compress)
+  $resp = (@{ ok = $true; bridge = $true; version = "1.6"; machineName = [string]$env:COMPUTERNAME; capabilities = @("open_in_explorer","pick_file","pick_folder","open_unc","compact_window","dedup_window","close_explorer","check_paths","picker_align") } | ConvertTo-Json -Compress)
 } elseif ($act -eq "list_tracked_explorer") {
-  $resp = '{"ok":true,"bridge":true,"version":"1.5","count":0}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6","count":0}'
 } elseif ($act -eq "close_tracked_explorer") {
-  $resp = '{"ok":true,"bridge":true,"version":"1.5","closedCount":0}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6","closedCount":0}'
 } elseif ($act -eq "check_paths") {
   $resArr = @()
   if ($obj.paths) {
@@ -89,7 +89,7 @@ if ($act -eq "ping") {
       }
     }
   }
-  $resp = (@{ ok = $true; bridge = $true; version = "1.5"; machineName = [string]$env:COMPUTERNAME; results = $resArr } | ConvertTo-Json -Compress)
+  $resp = (@{ ok = $true; bridge = $true; version = "1.6"; machineName = [string]$env:COMPUTERNAME; results = $resArr } | ConvertTo-Json -Compress)
 } elseif ($act -eq "pick_local_path" -or $act -eq "pick_file" -or $act -eq "pick_folder") {
   $isFolder = ($obj.mode -eq "folder") -or ($act -eq "pick_folder")
   if ($isFolder) {
@@ -119,25 +119,25 @@ if ($act -eq "ping") {
 } elseif ($obj.filePath -and (Test-Path -LiteralPath $obj.filePath -PathType Leaf)) {
   $cleanF = ([string]$obj.filePath).TrimEnd('\')
   Start-Process "explorer.exe" -ArgumentList "/select,`"$cleanF`""
-  $resp = '{"ok":true,"bridge":true,"version":"1.5"}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6"}'
 } elseif ($obj.filePath -and (Test-Path -LiteralPath $obj.filePath -PathType Container)) {
   $cleanD = ([string]$obj.filePath).TrimEnd('\')
   Start-Process "explorer.exe" -ArgumentList "`"$cleanD`""
-  $resp = '{"ok":true,"bridge":true,"version":"1.5"}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6"}'
 } elseif ($obj.folderPath -and (Test-Path -LiteralPath $obj.folderPath)) {
   $cleanD = if ($obj.folderPath -match '^[a-zA-Z]:\\$') { [string]$obj.folderPath } else { ([string]$obj.folderPath).TrimEnd('\') }
   Start-Process "explorer.exe" -ArgumentList "`"$cleanD`""
-  $resp = '{"ok":true,"bridge":true,"version":"1.5"}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6"}'
 } elseif ($obj.folderPath -match '^\\\\[^\\/]+') {
   $cleanUnc = ([string]$obj.folderPath).TrimEnd('\')
   Start-Process "explorer.exe" -ArgumentList "`"$cleanUnc`""
-  $resp = '{"ok":true,"bridge":true,"version":"1.5"}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6"}'
 } elseif ($obj.filePath -match '^\\\\[^\\/]+') {
   $cleanUnc = ([string]$obj.filePath).TrimEnd('\')
   Start-Process "explorer.exe" -ArgumentList "`"$cleanUnc`""
-  $resp = '{"ok":true,"bridge":true,"version":"1.5"}'
+  $resp = '{"ok":true,"bridge":true,"version":"1.6"}'
 } else {
-  $resp = '{"ok":false,"bridge":true,"version":"1.5","error":"Path not found"}'
+  $resp = '{"ok":false,"bridge":true,"version":"1.6","error":"Path not found"}'
 }
 $outBytes = [System.Text.Encoding]::UTF8.GetBytes($resp)
 $outLen = [System.BitConverter]::GetBytes($outBytes.Length)
@@ -250,6 +250,6 @@ foreach ($RegPath in $RegTargets) {
 }
 
 Write-Host ""
-Write-Host "SUCCESS! TH Link Center Bridge (v1.5) is active." -ForegroundColor Green
+Write-Host "SUCCESS! TH Link Center Bridge (v1.6) is active." -ForegroundColor Green
 Write-Host "Return to your browser - TH Link Center will auto-detect the bridge immediately!" -ForegroundColor Cyan
 Write-Host ""

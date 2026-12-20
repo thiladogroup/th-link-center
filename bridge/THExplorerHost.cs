@@ -14,7 +14,7 @@ namespace THLinkCenter
 {
     internal static class Program
     {
-        private const string BRIDGE_VERSION = "1.5";
+        private const string BRIDGE_VERSION = "1.6";
         private const uint FOS_PICKFOLDERS = 0x00000020;
         private const uint FOS_FORCEFILESYSTEM = 0x00000040;
         private const uint FOS_PATHMUSTEXIST = 0x00000800;
@@ -25,8 +25,15 @@ namespace THLinkCenter
         private const int SW_SHOWNORMAL = 1;
         private const int SW_SHOW = 5;
         private const int SW_RESTORE = 9;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint WM_CLOSE = 0x0010;
+
+        private sealed class DialogWatcherState
+        {
+            public volatile bool Stop;
+        }
 
         // ShellFolderView.SelectItem flags: SVSI_SELECT(1) | SVSI_DESELECTOTHERS(4) | SVSI_ENSUREVISIBLE(8) | SVSI_FOCUSED(16)
         private const int SVSI_SELECT_AND_FOCUS = 29;
@@ -379,7 +386,7 @@ namespace THLinkCenter
                     WriteNativeMessage(
                         "{\"ok\":true,\"bridge\":true,\"version\":\"" + BRIDGE_VERSION + "\"," +
                         "\"machineName\":\"" + machineNameJson + "\"," +
-                        "\"capabilities\":[\"open_in_explorer\",\"pick_file\",\"pick_folder\",\"open_unc\",\"compact_window\",\"dedup_window\",\"close_explorer\",\"check_paths\"]}"
+                        "\"capabilities\":[\"open_in_explorer\",\"pick_file\",\"pick_folder\",\"open_unc\",\"compact_window\",\"dedup_window\",\"close_explorer\",\"check_paths\",\"picker_align\"]}"
                     );
                     return;
                 }
@@ -468,17 +475,29 @@ namespace THLinkCenter
                     string title = ExtractJsonString(json, "title");
                     string initialRaw = ExtractJsonString(json, "initialPath");
                     string initialDir = ResolveInitialDirectory(initialRaw);
+                    string pickSidebarSide = (ExtractJsonString(json, "sidebarSide") ?? "right").Trim().ToLowerInvariant();
+                    int pickSidebarWidthPx = ExtractJsonInt(json, "sidebarWidthPx", 0);
+                    Rectangle pickerBounds = CalculateCompactExplorerBounds(browserHwnd, pickSidebarSide, pickSidebarWidthPx);
 
                     string pickedPath = null;
-                    using (Form owner = CreateTopMostOwnerForm(browserHwnd))
+                    DialogWatcherState watcherState = new DialogWatcherState();
+                    using (Form owner = CreateTopMostOwnerForm(pickerBounds))
                     {
-                        if (pickFolder)
+                        StartModalDialogPositioner(owner.Handle, pickerBounds, watcherState);
+                        try
                         {
-                            pickedPath = PickFolderModern(owner, title, initialDir);
+                            if (pickFolder)
+                            {
+                                pickedPath = PickFolderModern(owner, title, initialDir);
+                            }
+                            else
+                            {
+                                pickedPath = PickFileModern(owner, title, initialDir);
+                            }
                         }
-                        else
+                        finally
                         {
-                            pickedPath = PickFileModern(owner, title, initialDir);
+                            watcherState.Stop = true;
                         }
                     }
 
@@ -823,10 +842,16 @@ namespace THLinkCenter
                     Thread.Sleep(35);
                 }
                 ApplyCompactForegroundPlacement(targetHwnd, compactBounds);
-                Thread.Sleep(55);
-                if (IsWindow(targetHwnd) && (IsZoomed(targetHwnd) || IsIconic(targetHwnd) || GetForegroundWindow() != targetHwnd))
+                int[] retryDelays = new int[] { 60, 110 };
+                for (int rIdx = 0; rIdx < retryDelays.Length; rIdx++)
                 {
-                    ApplyCompactForegroundPlacement(targetHwnd, compactBounds);
+                    Thread.Sleep(retryDelays[rIdx]);
+                    if (!IsWindow(targetHwnd)) break;
+                    bool rectDrifted = HasWindowDriftedFromBounds(targetHwnd, compactBounds);
+                    if (rectDrifted || IsZoomed(targetHwnd) || IsIconic(targetHwnd) || GetForegroundWindow() != targetHwnd)
+                    {
+                        ApplyCompactForegroundPlacement(targetHwnd, compactBounds);
+                    }
                 }
             }
             return false;
@@ -902,6 +927,19 @@ namespace THLinkCenter
             }
         }
 
+        private static bool HasWindowDriftedFromBounds(IntPtr hwnd, Rectangle targetBounds)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+            RECT r;
+            if (!GetWindowRect(hwnd, out r)) return false;
+            int curW = r.Right - r.Left;
+            int curH = r.Bottom - r.Top;
+            return Math.Abs(r.Left - targetBounds.X) > 20 ||
+                   Math.Abs(r.Top - targetBounds.Y) > 20 ||
+                   Math.Abs(curW - targetBounds.Width) > 36 ||
+                   Math.Abs(curH - targetBounds.Height) > 36;
+        }
+
         private static Rectangle CalculateCompactExplorerBounds(
             IntPtr browserHwnd,
             string sidebarSide,
@@ -928,15 +966,17 @@ namespace THLinkCenter
 
             double scale = GetDpiScale(browserHwnd);
 
-            int defaultSidebarPx = Math.Max((int)(380 * scale), (int)(workArea.Width * 0.24));
+            int defaultSidebarPx = Math.Max((int)(380 * scale), (int)(workArea.Width * 0.21));
             int reservePx = sidebarWidthPx > 120
-                ? (sidebarWidthPx + (int)(24 * scale))
+                ? (sidebarWidthPx + (int)(20 * scale))
                 : defaultSidebarPx;
             int maxReserve = Math.Max((int)(300 * scale), workArea.Width / 2);
             if (reservePx > maxReserve) reservePx = maxReserve;
 
             int browserLeft = workArea.Left;
             int browserRight = workArea.Right;
+            int browserTop = workArea.Top;
+            int browserBottom = workArea.Bottom;
             RECT bRect;
             if (browserHwnd != IntPtr.Zero && GetWindowRect(browserHwnd, out bRect))
             {
@@ -948,6 +988,16 @@ namespace THLinkCenter
                     {
                         browserLeft = workArea.Left;
                         browserRight = workArea.Right;
+                    }
+                }
+                if (bRect.Bottom - bRect.Top >= (int)(320 * scale))
+                {
+                    browserTop = Math.Max(workArea.Top, bRect.Top);
+                    browserBottom = Math.Min(workArea.Bottom, bRect.Bottom);
+                    if (browserBottom <= browserTop + (int)(240 * scale))
+                    {
+                        browserTop = workArea.Top;
+                        browserBottom = workArea.Bottom;
                     }
                 }
             }
@@ -989,27 +1039,32 @@ namespace THLinkCenter
                     : workArea.Left;
             }
 
-            int marginX = (int)(20 * scale);
-            int marginY = (int)(24 * scale);
+            int marginX = (int)(16 * scale);
+            int marginY = (int)(20 * scale);
 
-            int minW = (int)(640 * scale);
-            int maxW = (int)(940 * scale);
-            int desiredW = (int)(safeWidth * 0.70);
-            if (desiredW < minW) desiredW = minW;
-            if (desiredW > maxW) desiredW = maxW;
-            int maxAllowedW = Math.Max((int)(420 * scale), safeWidth - marginX * 2);
+            // Đồng bộ kích thước 960x640 (theo tỷ lệ DPI) giống hệt cửa sổ Google Drive Picker
+            int desiredW = (int)(960 * scale);
+            int maxAllowedW = Math.Max((int)(460 * scale), safeWidth - marginX * 2);
             int targetW = Math.Min(desiredW, maxAllowedW);
 
-            int minH = (int)(450 * scale);
-            int maxH = (int)(670 * scale);
-            int desiredH = (int)(workArea.Height * 0.66);
-            if (desiredH < minH) desiredH = minH;
-            if (desiredH > maxH) desiredH = maxH;
-            int maxAllowedH = Math.Max((int)(340 * scale), workArea.Height - marginY * 2);
+            int desiredH = (int)(640 * scale);
+            int maxAllowedH = Math.Max((int)(360 * scale), workArea.Height - marginY * 2);
             int targetH = Math.Min(desiredH, maxAllowedH);
 
-            int targetX = safeLeft + Math.Max(marginX / 2, (safeWidth - targetW) / 2);
-            int targetY = workArea.Top + Math.Max(marginY, (workArea.Height - targetH) / 2 - (int)(10 * scale));
+            // Ưu tiên căn giữa theo khung trình duyệt như Google Picker, đồng thời khóa biên không đè lên Sidebar
+            int idealX = browserLeft + ((browserRight - browserLeft) - targetW) / 2;
+            int minX = safeLeft + marginX;
+            int maxX = safeLeft + safeWidth - marginX - targetW;
+            int targetX = maxX < minX
+                ? (safeLeft + Math.Max(0, (safeWidth - targetW) / 2))
+                : Math.Max(minX, Math.Min(idealX, maxX));
+
+            int idealY = browserTop + ((browserBottom - browserTop) - targetH) / 2;
+            int minY = workArea.Top + marginY;
+            int maxY = workArea.Bottom - marginY - targetH;
+            int targetY = maxY < minY
+                ? (workArea.Top + Math.Max(0, (workArea.Height - targetH) / 2))
+                : Math.Max(minY, Math.Min(idealY, maxY));
 
             return new Rectangle(targetX, targetY, targetW, targetH);
         }
@@ -1206,30 +1261,100 @@ namespace THLinkCenter
             return "\"" + winPath.TrimEnd('\\') + "\"";
         }
 
-        private static Form CreateTopMostOwnerForm(IntPtr browserHwnd)
+        private static Form CreateTopMostOwnerForm(Rectangle targetBounds)
         {
             Form f = new Form();
             f.TopMost = true;
             f.ShowInTaskbar = false;
             f.FormBorderStyle = FormBorderStyle.None;
             f.StartPosition = FormStartPosition.Manual;
-            Screen scr = null;
-            try
-            {
-                if (browserHwnd != IntPtr.Zero) scr = Screen.FromHandle(browserHwnd);
-            }
-            catch { }
-            if (scr == null) scr = Screen.PrimaryScreen;
-            Rectangle area = scr != null
-                ? scr.WorkingArea
-                : new Rectangle(0, 0, 1024, 768);
-            f.Location = new Point(area.Left + (area.Width / 2), area.Top + (area.Height / 3));
-            f.Size = new Size(1, 1);
+            f.Location = new Point(targetBounds.X, targetBounds.Y);
+            f.Size = new Size(Math.Max(1, targetBounds.Width), Math.Max(1, targetBounds.Height));
             f.Opacity = 0.0;
             f.Show();
             try { SetForegroundWindow(f.Handle); } catch { }
             f.Activate();
             return f;
+        }
+
+        private static void StartModalDialogPositioner(
+            IntPtr ownerHwnd,
+            Rectangle targetBounds,
+            DialogWatcherState state)
+        {
+            uint currentPid = 0;
+            try { currentPid = (uint)Process.GetCurrentProcess().Id; } catch { }
+            if (currentPid == 0) return;
+
+            Thread watcher = new Thread(delegate()
+            {
+                for (int attempt = 0; attempt < 120; attempt++)
+                {
+                    if (state != null && state.Stop) return;
+                    Thread.Sleep(15);
+
+                    IntPtr foundDlg = IntPtr.Zero;
+                    try
+                    {
+                        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                        {
+                            if (hWnd == IntPtr.Zero || hWnd == ownerHwnd || !IsWindowVisible(hWnd))
+                            {
+                                return true;
+                            }
+                            uint winPid;
+                            GetWindowThreadProcessId(hWnd, out winPid);
+                            if (winPid != currentPid) return true;
+
+                            StringBuilder sb = new StringBuilder(32);
+                            int len = GetClassName(hWnd, sb, sb.Capacity);
+                            if (len > 0 && string.Equals(sb.ToString(), "#32770", StringComparison.Ordinal))
+                            {
+                                foundDlg = hWnd;
+                                return false;
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+                    }
+                    catch { }
+
+                    if (foundDlg != IntPtr.Zero)
+                    {
+                        SetWindowPos(
+                            foundDlg,
+                            IntPtr.Zero,
+                            targetBounds.X,
+                            targetBounds.Y,
+                            targetBounds.Width,
+                            targetBounds.Height,
+                            SWP_NOZORDER | SWP_NOACTIVATE
+                        );
+
+                        int[] checks = new int[] { 40, 85 };
+                        for (int cIdx = 0; cIdx < checks.Length; cIdx++)
+                        {
+                            Thread.Sleep(checks[cIdx]);
+                            if (state != null && state.Stop) return;
+                            if (!IsWindow(foundDlg) || !IsWindowVisible(foundDlg)) return;
+                            if (HasWindowDriftedFromBounds(foundDlg, targetBounds))
+                            {
+                                SetWindowPos(
+                                    foundDlg,
+                                    IntPtr.Zero,
+                                    targetBounds.X,
+                                    targetBounds.Y,
+                                    targetBounds.Width,
+                                    targetBounds.Height,
+                                    SWP_NOZORDER | SWP_NOACTIVATE
+                                );
+                            }
+                        }
+                        return;
+                    }
+                }
+            });
+            watcher.IsBackground = true;
+            watcher.Start();
         }
 
         private static string PickFileModern(Form owner, string title, string initialDir)
