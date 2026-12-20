@@ -383,30 +383,54 @@
         return rawUrl;
       }
 
+      function applyDefaultListMode(view) {
+        try {
+          if (view && typeof view.setMode === 'function') {
+            const listMode =
+              (google.picker &&
+                google.picker.DocsViewMode &&
+                google.picker.DocsViewMode.LIST) ||
+              'list';
+            view.setMode(listMode);
+          }
+        } catch (_) {}
+        return view;
+      }
+
       function createAndShowPicker() {
         try {
-          const myDriveView = new google.picker.DocsView(google.picker.ViewId.DOCS)
-            .setParent('root')
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true);
+          const myDriveView = applyDefaultListMode(
+            new google.picker.DocsView(google.picker.ViewId.DOCS)
+              .setParent('root')
+              .setIncludeFolders(true)
+              .setSelectFolderEnabled(true)
+          );
 
-          const foldersOnlyView = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true);
+          const foldersOnlyView = applyDefaultListMode(
+            new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+              .setIncludeFolders(true)
+              .setSelectFolderEnabled(true)
+          );
 
-          const sharedWithMeView = new google.picker.DocsView(google.picker.ViewId.DOCS)
-            .setOwnedByMe(false)
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true);
+          const sharedWithMeView = applyDefaultListMode(
+            new google.picker.DocsView(google.picker.ViewId.DOCS)
+              .setOwnedByMe(false)
+              .setIncludeFolders(true)
+              .setSelectFolderEnabled(true)
+          );
 
-          const sharedDrivesView = new google.picker.DocsView(google.picker.ViewId.DOCS)
-            .setEnableDrives(true)
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true);
+          const sharedDrivesView = applyDefaultListMode(
+            new google.picker.DocsView(google.picker.ViewId.DOCS)
+              .setEnableDrives(true)
+              .setIncludeFolders(true)
+              .setSelectFolderEnabled(true)
+          );
 
-          const recentAllView = new google.picker.DocsView(google.picker.ViewId.DOCS)
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true);
+          const recentPickedView = applyDefaultListMode(
+            new google.picker.DocsView(google.picker.ViewId.RECENTLY_PICKED)
+              .setIncludeFolders(true)
+              .setSelectFolderEnabled(true)
+          );
 
           const dialogTitle = slot ? (copy.pickerTitle + ' — ' + slot) : copy.pickerTitle;
           const vw = Math.max(560, (window.innerWidth || 960) - 16);
@@ -425,7 +449,7 @@
             .addView(foldersOnlyView)
             .addView(sharedWithMeView)
             .addView(sharedDrivesView)
-            .addView(recentAllView)
+            .addView(recentPickedView)
             .setCallback(function (data) {
               if (!data) return;
               const action = data[google.picker.Response.ACTION];
